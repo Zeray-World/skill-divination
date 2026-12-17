@@ -1,0 +1,29 @@
+# ── Python ──────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.venv/
+venv/
+env/
+
+# ── 运行时生成 ──────────────────────────────────
+# main.py 启动即关掉字节码缓存，正常调用不写盘；
+# 但绕过 main.py 直接 import core.* 的脚本会留下 __pycache__。
+*.log
+*.tmp
+*.bak
+
+# ── 系统 / 编辑器 ────────────────────────────────
+desktop.ini
+Thumbs.db
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# ── 本地私密配置（本 skill 不需要任何 Key，留个坑防止以后误提交）──
+.env
+.env.*
+*密钥*.txt
+*key*.txt
