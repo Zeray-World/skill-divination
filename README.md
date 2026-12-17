@@ -1,5 +1,7 @@
 # 命理占卜 · Divination Skill
 
+**语言 / Language**: **简体中文** | [English](README.en.md)
+
 > **把一个「算不准」领域里的玄学问题，变成一道可复现的程序题 —— 八字排盘、梅花易数、六爻纳甲、紫微斗数、六十四卦查询，外加把选择题算成唯一排序的「定断」引擎。零依赖、纯标准库、不联网。**
 
 ![Python](https://img.shields.io/badge/Python-3.8%2B-blue?logo=python&logoColor=white)
