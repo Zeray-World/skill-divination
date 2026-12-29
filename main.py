@@ -48,6 +48,31 @@ def parse_date(text):
         raise ArgError("日期非法：%s（%s）" % (text, e))
 
 
+def parse_lunar_date(text):
+    """解析农历日期为 (year, month, day)，不用公历 datetime 校验月份天数。
+
+    农历二月可能有三十（公历日期却未必有该天），实际每月天数、闰月是否存在
+    由 lunar_to_solar 查农历表校验并抛 CalendarError。
+    """
+    text = (text or "").strip().lower()
+    if text in ("today", "今天", "now"):
+        d = datetime.now().date()
+        return d.year, d.month, d.day
+    raw = text.replace("/", "-").replace(".", "-")
+    if "-" not in raw and len(raw) == 8 and raw.isdigit():
+        raw = "%s-%s-%s" % (raw[:4], raw[4:6], raw[6:])
+    parts = raw.split("-")
+    if len(parts) != 3:
+        raise ArgError("日期格式无法识别：%s（应为 1990-05-20）" % text)
+    try:
+        y, m, day = int(parts[0]), int(parts[1]), int(parts[2])
+    except ValueError:
+        raise ArgError("日期非法：%s（年月日应为整数）" % text)
+    if not (1 <= m <= 12 and 1 <= day <= 30):
+        raise ArgError("农历日期非法：%s（农历月份应为 1-12、日期应为 1-30）" % text)
+    return y, m, day
+
+
 def parse_time(text):
     """支持 14:30 / 1430 / 14。"""
     text = (text or "00:00").strip()
@@ -87,18 +112,19 @@ def cmd_bazi(args):
         raise ArgError("性别只能是 male/female 或 男/女")
     check_leap(args)
 
-    d = parse_date(args.date)
     hh, mm = parse_time(args.time)
 
     note = None
     if args.calendar == "lunar":
-        ly, lm, ld = d.year, d.month, d.day
+        ly, lm, ld = parse_lunar_date(args.date)
         try:
             d = cal.lunar_to_solar(ly, lm, ld, args.leap)
         except cal.CalendarError as e:
             raise ArgError(str(e))
         note = "农历 %d 年%s%d 月 %d 日 转公历 %s" % (
             ly, "闰" if args.leap else "", lm, ld, d.isoformat())
+    else:
+        d = parse_date(args.date)
 
     dt = datetime(d.year, d.month, d.day, hh, mm)
     original = dt
@@ -237,15 +263,17 @@ def cmd_ziwei(args):
         raise ArgError("性别只能是 male/female 或 男/女")
     check_leap(args)
 
-    d = parse_date(args.date)
     hh, mm = parse_time(args.time)
     note = None
     if args.calendar == "lunar":
+        ly, lm, ld = parse_lunar_date(args.date)
         try:
-            d = cal.lunar_to_solar(d.year, d.month, d.day, args.leap)
+            d = cal.lunar_to_solar(ly, lm, ld, args.leap)
         except cal.CalendarError as e:
             raise ArgError(str(e))
-        note = "农历 %d 年%s%d 月 %d 日" % (d.year, "闰" if args.leap else "", d.month, d.day)
+        note = "农历 %d 年%s%d 月 %d 日" % (ly, "闰" if args.leap else "", lm, ld)
+    else:
+        d = parse_date(args.date)
 
     dt = datetime(d.year, d.month, d.day, hh, mm)
     if args.lng is not None:
@@ -271,12 +299,14 @@ def cmd_apt(args):
         raise ArgError("性别只能是 male/female 或 男/女")
     check_leap(args)
 
-    birth = parse_date(args.birth)
     if args.calendar == "lunar":
+        ly, lm, ld = parse_lunar_date(args.birth)
         try:
-            birth = cal.lunar_to_solar(birth.year, birth.month, birth.day, args.leap)
+            birth = cal.lunar_to_solar(ly, lm, ld, args.leap)
         except cal.CalendarError as e:
             raise ArgError(str(e))
+    else:
+        birth = parse_date(args.birth)
 
     birth_time = None
     hh, mm = 0, 0
