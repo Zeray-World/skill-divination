@@ -591,6 +591,74 @@ def test_cli():
     code, _, err = _cli()
     check("CLI 无子命令提示含 apt", "apt" in err, err.strip()[-160:])
 
+    # 13. apt 真太阳时：meta 显示与实际排盘时间一致（校正后时辰与分钟都不能退回旧值）
+    code, out, err = _cli("apt", "--birth", "2012-03-29", "--birth-time", "14:30", "--lng", "90",
+                          "-o", "信息", "-o", "美术", "--span", "4", "--step", "30",
+                          "--no-stages", "--json")
+    ap = json.loads(out) if code == 0 else {}
+    corr_dt, _ = cal.true_solar_time(datetime(2012, 3, 29, 14, 30), 90.0)
+    corr_dt = corr_dt.replace(microsecond=0)
+    exp_pillars = bazi.analyze(corr_dt, gender="male")["pillars"]
+    check("CLI apt 真太阳时 meta.birth 与校正时间一致",
+          code == 0 and ap.get("meta", {}).get("birth") == corr_dt.strftime("%Y-%m-%d %H:%M"),
+          (code, ap.get("meta"), err.strip()[:120]))
+    check("CLI apt 时柱与校正后完整时间的 bazi 排盘一致",
+          ap.get("facts", {}).get("pillars") == exp_pillars,
+          ap.get("facts", {}).get("pillars"))
+
+    import main as cli_main
+    from core import subject as subject_mod
+    from unittest import mock
+    captured = []
+    orig_bazi_analyze = subject_mod.bazi.analyze
+
+    def spy_bazi(dt, *a, **kw):
+        captured.append(dt)
+        return orig_bazi_analyze(dt, *a, **kw)
+
+    with mock.patch.object(subject_mod.bazi, "analyze", side_effect=spy_bazi):
+        subject_mod.analyze(corr_dt, "male", ["信息"], span=2, step=30,
+                            birth_time=corr_dt.time(), stages=False)
+    check("subject.analyze 给定时间时分钟不归零且用校正后 birth_dt",
+          bool(captured) and all(d == corr_dt for d in captured), captured[:2])
+
+    # 14. 农历 today 取今天真实农历，转换回公历就是今天本身（不能把公历月日当农历重转）
+    today_d = datetime.now().date()
+    today_s = today_d.isoformat()
+    ly, lm, ld, is_leap = cal.solar_to_lunar(today_d)
+    code_l, out_l, err_l = _cli("bazi", "-c", "lunar", "-d", "today", "-t", "09:20", "--json")
+    code_s, out_s, _ = _cli("bazi", "-d", today_s, "-t", "09:20", "--json")
+    bl = json.loads(out_l) if code_l == 0 else {}
+    bs = json.loads(out_s) if code_s == 0 else {}
+    check("CLI bazi -c lunar -d today 排出的公历就是今天",
+          code_l == 0 and bl.get("pillars") == bs.get("pillars")
+          and bl.get("meta", {}).get("input_solar") == today_s + " 09:20",
+          (code_l, bl.get("meta"), err_l.strip()[:120]))
+    exp_note = "农历 %d 年%s%d 月 %d 日 转公历 %s" % (
+        ly, "闰" if is_leap else "", lm, ld, today_s)
+    check("CLI bazi 农历 today 的 calendar_note 是真实农历",
+          bl.get("meta", {}).get("calendar_note") == exp_note, bl.get("meta", {}).get("calendar_note"))
+
+    code_at, out_at, _ = _cli("apt", "--birth", "today", "-c", "lunar", "--birth-time", "10:00",
+                              "-o", "信息", "--span", "2", "--step", "30", "--no-stages", "--json")
+    code_as, out_as, _ = _cli("apt", "--birth", today_s, "--birth-time", "10:00",
+                              "-o", "信息", "--span", "2", "--step", "30", "--no-stages", "--json")
+    check("CLI apt -c lunar --birth today 与今天公历一致",
+          code_at == 0 and json.loads(out_at).get("facts", {}).get("pillars")
+          == (json.loads(out_as).get("facts", {}).get("pillars") if code_as == 0 else None),
+          code_at)
+
+    class _Fake31(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2027, 1, 31, 12, 0)
+
+    with mock.patch.object(cli_main, "datetime", _Fake31):
+        d31, lunar31 = cli_main.resolve_lunar_date("today")
+    check("农历 today 在公历 31 日也不会变成非法农历 31 日",
+          d31 == date(2027, 1, 31) and cli_main.cal.lunar_to_solar(lunar31[0], lunar31[1], lunar31[2], lunar31[3]) == d31,
+          (d31, lunar31))
+
 
 # ---------------------------------------------------------------- 汇总
 

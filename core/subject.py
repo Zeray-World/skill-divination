@@ -417,6 +417,10 @@ def analyze(birth_dt, gender="male", domains=None, span=16,
     covered_keys = [n["key"] for n in names if n["covered"]]
 
     hours = _scan_hours(birth_dt, birth_time)
+    # birth_time 非空仅表示“时辰已知”；birth_dt 已含最终（含真太阳时校正）的时分，
+    # 不能再用旧 hour 配 0 分重建，否则校正后的时辰和分钟都会丢失。
+    birth_moments = ([birth_dt] if birth_time is not None else
+                     [datetime.combine(birth_dt.date(), dtime(h, 0)) for h in hours])
     window_days = _daterange(birth_dt, 0, span, step)
     stage_days = {}
     if stages:
@@ -431,9 +435,8 @@ def analyze(birth_dt, gender="male", domains=None, span=16,
     hour_means = []
 
     natal_first = None
-    for h in hours:
-        natal = bazi.analyze(datetime.combine(birth_dt.date(), dtime(h, 0)),
-                             gender=gender, late_zi=late_zi)
+    for moment in birth_moments:
+        natal = bazi.analyze(moment, gender=gender, late_zi=late_zi)
         if natal_first is None:
             natal_first = natal
         natal_agg.merge(natal_surface(natal))

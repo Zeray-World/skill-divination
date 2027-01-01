@@ -56,8 +56,9 @@ def parse_lunar_date(text):
     """
     text = (text or "").strip().lower()
     if text in ("today", "今天", "now"):
-        d = datetime.now().date()
-        return d.year, d.month, d.day
+        # today 是公历上的“今天”，其农历年月日需由公历反查，不能把公历月日当农历
+        ly, lm, ld, _ = cal.solar_to_lunar(datetime.now().date())
+        return ly, lm, ld
     raw = text.replace("/", "-").replace(".", "-")
     if "-" not in raw and len(raw) == 8 and raw.isdigit():
         raw = "%s-%s-%s" % (raw[:4], raw[4:6], raw[6:])
@@ -71,6 +72,27 @@ def parse_lunar_date(text):
     if not (1 <= m <= 12 and 1 <= day <= 30):
         raise ArgError("农历日期非法：%s（农历月份应为 1-12、日期应为 1-30）" % text)
     return y, m, day
+
+
+def resolve_lunar_date(text, leap=False):
+    """农历参数解析为 (公历 date, (农历年, 月, 日, 是否闰月))。
+
+    today/今天/now 直接取今天的公历日期并由 solar_to_lunar 给出真实农历（含闰月状态），
+    不再把公历月日误传给 lunar_to_solar 二次转成未来日期；普通日期走 lunar_to_solar 校验。
+    """
+    if (text or "").strip().lower() in ("today", "今天", "now"):
+        d = datetime.now().date()
+        try:
+            ly, lm, ld, is_leap = cal.solar_to_lunar(d)
+        except cal.CalendarError as e:
+            raise ArgError(str(e))
+        return d, (ly, lm, ld, is_leap)
+    ly, lm, ld = parse_lunar_date(text)
+    try:
+        d = cal.lunar_to_solar(ly, lm, ld, leap)
+    except cal.CalendarError as e:
+        raise ArgError(str(e))
+    return d, (ly, lm, ld, bool(leap))
 
 
 def parse_time(text):
@@ -116,13 +138,9 @@ def cmd_bazi(args):
 
     note = None
     if args.calendar == "lunar":
-        ly, lm, ld = parse_lunar_date(args.date)
-        try:
-            d = cal.lunar_to_solar(ly, lm, ld, args.leap)
-        except cal.CalendarError as e:
-            raise ArgError(str(e))
+        d, (ly, lm, ld, is_leap) = resolve_lunar_date(args.date, args.leap)
         note = "农历 %d 年%s%d 月 %d 日 转公历 %s" % (
-            ly, "闰" if args.leap else "", lm, ld, d.isoformat())
+            ly, "闰" if is_leap else "", lm, ld, d.isoformat())
     else:
         d = parse_date(args.date)
 
@@ -266,12 +284,8 @@ def cmd_ziwei(args):
     hh, mm = parse_time(args.time)
     note = None
     if args.calendar == "lunar":
-        ly, lm, ld = parse_lunar_date(args.date)
-        try:
-            d = cal.lunar_to_solar(ly, lm, ld, args.leap)
-        except cal.CalendarError as e:
-            raise ArgError(str(e))
-        note = "农历 %d 年%s%d 月 %d 日" % (ly, "闰" if args.leap else "", lm, ld)
+        d, (ly, lm, ld, is_leap) = resolve_lunar_date(args.date, args.leap)
+        note = "农历 %d 年%s%d 月 %d 日" % (ly, "闰" if is_leap else "", lm, ld)
     else:
         d = parse_date(args.date)
 
@@ -300,24 +314,17 @@ def cmd_apt(args):
     check_leap(args)
 
     if args.calendar == "lunar":
-        ly, lm, ld = parse_lunar_date(args.birth)
-        try:
-            birth = cal.lunar_to_solar(ly, lm, ld, args.leap)
-        except cal.CalendarError as e:
-            raise ArgError(str(e))
+        birth, _ = resolve_lunar_date(args.birth, args.leap)
     else:
         birth = parse_date(args.birth)
 
-    birth_time = None
-    hh, mm = 0, 0
-    if args.birth_time:
-        hh, mm = parse_time(args.birth_time)
-        birth_time = datetime(2000, 1, 1, hh, mm).time()
-
+    hh, mm = parse_time(args.birth_time) if args.birth_time else (0, 0)
     birth_dt = datetime(birth.year, birth.month, birth.day, hh, mm)
     if args.lng is not None:
         birth_dt, _ = cal.true_solar_time(birth_dt, args.lng)
         birth_dt = birth_dt.replace(microsecond=0)
+    # birth_time 只作“时辰已知”标记，值与校正后的 birth_dt 保持一致
+    birth_time = birth_dt.time() if args.birth_time else None
 
     domains = [x for x in (args.options or []) if str(x).strip()]
     if not domains:
